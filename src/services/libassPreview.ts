@@ -1,5 +1,5 @@
 import JASSUB from "jassub";
-import workerUrl from "jassub/dist/worker/worker.js?url";
+import workerUrl from "jassub/dist/worker/worker.js?worker&url";
 import modernWasmUrl from "jassub/dist/wasm/jassub-worker-modern.wasm?url";
 import wasmUrl from "jassub/dist/wasm/jassub-worker.wasm?url";
 

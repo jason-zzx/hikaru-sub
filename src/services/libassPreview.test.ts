@@ -11,6 +11,10 @@ const jassubMock = vi.hoisted(() => ({
   setTrack: vi.fn(),
 }));
 
+vi.mock("jassub/dist/worker/worker.js?worker&url", () => ({
+  default: "/bundled-worker.js",
+}));
+
 vi.mock("jassub", () => {
   class FakeJassub {
     ready = Promise.resolve();
@@ -123,7 +127,7 @@ describe("createLibassController", () => {
         queryFonts: false,
       }),
     );
-    expect(jassubMock.calls[0]?.workerUrl).toEqual(expect.any(String));
+    expect(jassubMock.calls[0]?.workerUrl).toBe("/bundled-worker.js");
     expect(jassubMock.calls[0]?.wasmUrl).toEqual(expect.any(String));
     expect(jassubMock.calls[0]?.modernWasmUrl).toEqual(expect.any(String));
 
