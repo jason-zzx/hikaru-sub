@@ -1,7 +1,11 @@
 import {
   forwardRef,
+  memo,
+  useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -56,6 +60,19 @@ import {
   type HotkeyDef,
 } from "./hotkeys";
 import type { SubtitleCue } from "../../types";
+
+const StyleSelect = memo(Select);
+const FontPicker = memo(FontComboBox);
+const InlineTools = memo(InlineOverridePanel);
+
+// 工具栏不随正文重渲染，但点击时必须使用最新选区、正文和批量选择。
+function useToolbarAction<Args extends unknown[]>(action: (...args: Args) => void) {
+  const latest = useRef(action);
+  useLayoutEffect(() => {
+    latest.current = action;
+  });
+  return useCallback((...args: Args) => latest.current(...args), []);
+}
 
 type EditorNotify = (variant: "success" | "error" | "info", text: string) => void;
 type TimeField = "start" | "end";
@@ -146,10 +163,11 @@ export const SubtitleEditor = forwardRef<
   const pendingTimeFieldRef = useRef<TimeField>("end");
   const timeDraftDirtyRef = useRef(false);
 
-  const fontNames = usePreviewFontNames([
-    ...COMMON_SUBTITLE_FONTS,
-    ...assStyles.map((style) => style.fontName),
-  ]);
+  const fontSeeds = useMemo(
+    () => [...COMMON_SUBTITLE_FONTS, ...assStyles.map((style) => style.fontName)],
+    [assStyles],
+  );
+  const fontNames = usePreviewFontNames(fontSeeds);
 
   const pendingTime = selectedCue
     ? normalizeTimeRange(startTime, endTime, pendingTimeFieldRef.current)
@@ -435,7 +453,7 @@ export const SubtitleEditor = forwardRef<
     );
   };
 
-  const handleFontChange = (fontName: string) => {
+  const handleFontChange = useToolbarAction((fontName: string) => {
     setQuickFontName(fontName);
     if (fontName) {
       applyAttributeTag("fontName", `{\\fn${fontName}}`);
@@ -443,7 +461,7 @@ export const SubtitleEditor = forwardRef<
         (document.activeElement as HTMLElement | null)?.blur();
       }
     }
-  };
+  });
 
   const handleFontSizeCommit = () => {
     // Only commit when the draft actually changed from focus baseline.
@@ -455,16 +473,16 @@ export const SubtitleEditor = forwardRef<
     }
   };
 
-  const handleInlineColor = (kind: ColorOverrideKind, color: string) => {
+  const handleInlineColor = useToolbarAction((kind: ColorOverrideKind, color: string) => {
     applyAttributeTag(kind, colorOverrideStartTag(kind, color));
-  };
+  });
 
-  const handleInlineNumber = (kind: "outline" | "shadow", value: number) => {
+  const handleInlineNumber = useToolbarAction((kind: "outline" | "shadow", value: number) => {
     const command = kind === "outline" ? "bord" : "shad";
     applyAttributeTag(kind, `{\\${command}${formatAssNumber(value)}}`);
-  };
+  });
 
-  const handleInlineAlignment = (alignment: number) => {
+  const handleInlineAlignment = useToolbarAction((alignment: number) => {
     if (!Number.isInteger(alignment) || alignment < 1 || alignment > 9) return;
     if (hasBatchSelection) {
       replaceCues(
@@ -485,7 +503,7 @@ export const SubtitleEditor = forwardRef<
       result.selectionStart,
       result.selectionEnd,
     );
-  };
+  });
 
   const discardAndBlur = (el: HTMLElement) => {
     escapingRef.current = true;
@@ -715,7 +733,7 @@ export const SubtitleEditor = forwardRef<
     setSelectedCueId(newCue.id);
   };
 
-  const handleStyleChange = (style: string) => {
+  const handleStyleChange = useToolbarAction((style: string) => {
     if (!selectedCue) return;
     if (!hasBatchSelection) {
       updateCue(selectedCue.id, { style });
@@ -728,12 +746,12 @@ export const SubtitleEditor = forwardRef<
         style,
       ),
     );
-  };
+  });
 
-  const styleOptions = assStyles.map((style) => ({
-    value: style.name,
-    label: style.name,
-  }));
+  const styleOptions = useMemo(
+    () => assStyles.map((style) => ({ value: style.name, label: style.name })),
+    [assStyles],
+  );
   if (!selectedCue) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
@@ -818,7 +836,7 @@ export const SubtitleEditor = forwardRef<
           >
             样式
           </Label>
-          <Select
+          <StyleSelect
             id="editor-cue-style"
             value={selectedCue.style}
             onChange={handleStyleChange}
@@ -833,7 +851,7 @@ export const SubtitleEditor = forwardRef<
           >
             字体
           </Label>
-          <FontComboBox
+          <FontPicker
             id="editor-cue-font"
             value={quickFontName}
             onCommit={handleFontChange}
@@ -908,7 +926,7 @@ export const SubtitleEditor = forwardRef<
           >
             S
           </Button>
-          <InlineOverridePanel
+          <InlineTools
             currentStyle={currentStyle}
             effectiveAlignment={effectiveAlignment}
             onApplyColor={handleInlineColor}

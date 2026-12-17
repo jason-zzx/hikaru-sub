@@ -5,6 +5,7 @@ import {
 } from "@/lib/ass";
 import type { PreviewFontFile } from "../types";
 import {
+  createLibassPreviewFontSelector,
   findBestPreviewFontFile,
   selectLibassPreviewFonts,
 } from "./libassFontSelection";
@@ -52,6 +53,34 @@ function style(fontName: string): AssStyle {
 }
 
 describe("selectLibassPreviewFonts", () => {
+  it("reuses matching results until inline fonts or CJK requirements change", () => {
+    const fonts = [font("Arial.ttf"), font("InlineFont-Regular.otf"), font("msyh.ttc")];
+    const select = createLibassPreviewFontSelector(fonts);
+    const lookup = (primaryText: string, startMs = 0) => select([style("Arial")], {
+      cues: [{ id: "a", startMs, endMs: 1000, primaryText, style: "Primary", layer: 0 }],
+    });
+    const plain = lookup("a");
+    expect(lookup("abc", 10)).toBe(plain);
+    const cjk = lookup("字幕");
+    expect(cjk).not.toBe(plain);
+    expect(cjk.glyphFallbackFont).toBeDefined();
+    expect(lookup("字幕を編集")).toBe(cjk);
+    const inline = lookup("{\\fnInline Font}字幕");
+    expect(inline.fontUrls).toContain(fonts[1].url);
+    expect(lookup("{\\fnInline Font}字幕変更")).toBe(inline);
+    expect(lookup("字幕").fontUrls).not.toContain(fonts[1].url);
+    expect(lookup("abc").glyphFallbackFont).toBeUndefined();
+  });
+
+  it("respects style priority and isolates different system font lists", () => {
+    const fonts = [font("Arial.ttf"), font("Verdana.ttf")];
+    const select = createLibassPreviewFontSelector(fonts);
+    const styles = [style("Arial"), style("Verdana")];
+    expect(select(styles).fontUrls[0]).toBe(fonts[0].url);
+    expect(select([...styles].reverse()).fontUrls[0]).toBe(fonts[1].url);
+    expect(createLibassPreviewFontSelector([])(styles).fontUrls).toEqual([]);
+  });
+
   it("prefers fonts that match ASS style names and avoids preloading the whole system font list", () => {
     const fonts = [
       font("arial.ttf"),

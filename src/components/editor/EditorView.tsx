@@ -80,7 +80,7 @@ export function EditorView() {
   const session = useProjectStore((s) => s.session);
   const activeSubtitlePath = useProjectStore((s) => s.activeSubtitlePath);
   const activeSubtitleKind = useProjectStore((s) => s.activeSubtitleKind);
-  const cues = useProjectStore((s) => s.cues);
+  const cueCount = useProjectStore((s) => s.cues.length);
   const documentEpoch = useProjectStore((s) => s.documentEpoch);
   const isDirty = useProjectStore((s) => s.isDirty);
   // Subscribe to stack lengths so undo/redo buttons re-render.
@@ -526,7 +526,7 @@ export function EditorView() {
       <div className="flex h-10 shrink-0 items-center justify-between border-b border-border bg-card px-3">
         <div className="flex items-center gap-3">
           <h2 className="text-sm font-medium text-foreground">字幕编辑</h2>
-          <span className="text-xs text-muted-foreground">{cues.length} 条字幕</span>
+          <span className="text-xs text-muted-foreground">{cueCount} 条字幕</span>
         </div>
         <div className="flex items-center gap-2">
           <span
@@ -550,7 +550,7 @@ export function EditorView() {
             variant="outline"
             size="sm"
             onClick={handleExport}
-            disabled={saving || exporting || !session || cues.length === 0}
+            disabled={saving || exporting || !session || cueCount === 0}
             title="将当前字幕导出为 ASS 或 SRT 副本"
           >
             {exporting ? "导出中…" : "导出字幕"}
@@ -640,7 +640,7 @@ export function EditorView() {
             <div className="flex h-full flex-col">
               <div className="shrink-0 border-b border-border px-3 py-2">
                 <h3 className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-                  字幕列表 ({cues.length})
+                  字幕列表 ({cueCount})
                 </h3>
               </div>
               <SubtitleFindPanel ref={findPanelRef} onNotify={notify} />

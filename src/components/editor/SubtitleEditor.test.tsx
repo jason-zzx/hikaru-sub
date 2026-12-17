@@ -13,9 +13,10 @@ import {
 import type { SubtitleCue } from "../../types";
 import { applyEditorHotkeyOverrides } from "./hotkeys";
 
-vi.mock("../../hooks/usePreviewFontNames", () => ({
-  usePreviewFontNames: () => ["Arial"],
-}));
+vi.mock("../../hooks/usePreviewFontNames", () => {
+  const fonts = ["Arial"];
+  return { usePreviewFontNames: () => fonts };
+});
 
 function cue(id: string, text = id): SubtitleCue {
   return {
@@ -63,6 +64,22 @@ describe("SubtitleEditor text history", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("applies a toolbar font to the latest text after typing", async () => {
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    try {
+      const user = userEvent.setup();
+      const view = render(<SubtitleEditor />);
+      const ta = subtitleTextarea();
+      await user.type(ta, "xyz");
+      ta.setSelectionRange(2, 5);
+      await user.click(view.getByLabelText("字体"));
+      await user.click(view.getByRole("button", { name: "Arial" }));
+      expect(useProjectStore.getState().cues[0].primaryText).toContain("ab{\\fnArial}xyz");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("live undo works before blur for typed text", async () => {

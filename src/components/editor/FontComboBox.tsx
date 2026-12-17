@@ -168,7 +168,7 @@ export function FontComboBox({
         }}
         className="max-h-56 w-(--radix-popover-trigger-width) min-w-52 gap-0 overflow-y-auto p-1"
       >
-        {fontOptions.map((fontName, index) => {
+        {open && !disabled && fontOptions.map((fontName, index) => {
           const active = fontName === value;
           const highlighted = index === highlightedIndex;
           return (

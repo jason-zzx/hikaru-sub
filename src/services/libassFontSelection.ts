@@ -230,34 +230,27 @@ function pushUnique(
   selected.push(font);
 }
 
-function pushFontName(fontNames: string[], seenNames: Set<string>, fontName: string) {
-  const trimmed = fontName.trim();
-  if (!trimmed) return;
-  const key = trimmed.toLowerCase();
-  if (seenNames.has(key)) return;
-  seenNames.add(key);
-  fontNames.push(trimmed);
-}
-
-function collectCueFontNames(
-  cues: SubtitleCue[],
+function collectFontRequirements(
   styles: AssStyle[],
-  mergeMode: "inline" | "separate",
-): string[] {
-  const fontNames: string[] = [];
-  const seenNames = new Set<string>();
+  { cues = [], mergeMode = "inline" }: SelectLibassPreviewFontsOptions,
+) {
+  const names = new Map<string, string>();
+  const addFont = (name: string) => {
+    const trimmed = name.trim();
+    const key = trimmed.toLowerCase();
+    if (trimmed && !names.has(key)) names.set(key, trimmed);
+  };
+  for (const style of styles) addFont(style.fontName);
 
   const collectText = (text: string, baseStyle: AssStyle | null) => {
-    if (!baseStyle) return;
+    // 样式字体已全部收集；只有 ASS 覆盖块才能引入额外字体。
+    if (!baseStyle || !text.includes("{")) return;
     const lines = parseAssTextLines(text, baseStyle, {
       resolveStyle: (name) => findAssStyleByName(styles, name) ?? undefined,
     });
     for (const line of lines) {
       for (const run of line.runs) {
-        pushFontName(fontNames, seenNames, run.style.fontName);
-        if (run.inline.fontName) {
-          pushFontName(fontNames, seenNames, run.inline.fontName);
-        }
+        if (run.inline.fontName) addFont(run.inline.fontName);
       }
     }
   };
@@ -272,7 +265,7 @@ function collectCueFontNames(
     }
   }
 
-  return fontNames;
+  return { names: [...names.values()], needsCjkFallback: cuesContainCjkText(cues, mergeMode) };
 }
 
 function selectBestCjkFallbackFont(
@@ -303,26 +296,41 @@ export function selectLibassPreviewFonts(
   styles: AssStyle[],
   options: SelectLibassPreviewFontsOptions = {},
 ): LibassPreviewFontSelection {
+  return createLibassPreviewFontSelector(fonts)(styles, options);
+}
+
+// 每个播放器只缓存当前字体列表的最后一次匹配，不持有字幕正文。
+export function createLibassPreviewFontSelector(fonts: PreviewFontFile[]) {
+  let last: {
+    names: string[];
+    needsCjkFallback: boolean;
+    result: LibassPreviewFontSelection;
+  } | undefined;
+
+  return (styles: AssStyle[], options: SelectLibassPreviewFontsOptions = {}) => {
+    const { names, needsCjkFallback } = collectFontRequirements(styles, options);
+    // 顺序决定默认字体和预加载优先级，不能按无序集合比较。
+    if (
+      last &&
+      last.needsCjkFallback === needsCjkFallback &&
+      last.names.length === names.length &&
+      last.names.every((name, i) => name === names[i])
+    ) {
+      return last.result;
+    }
+    const result = matchPreviewFonts(fonts, names, needsCjkFallback);
+    last = { names, needsCjkFallback, result };
+    return result;
+  };
+}
+
+function matchPreviewFonts(
+  fonts: PreviewFontFile[],
+  styleFontNames: string[],
+  needsCjkFallback: boolean,
+): LibassPreviewFontSelection {
   const selected: PreviewFontFile[] = [];
   const seenUrls = new Set<string>();
-  const seenNames = new Set<string>();
-  const styleFontNames: string[] = [];
-  for (const style of styles) {
-    pushFontName(styleFontNames, seenNames, style.fontName);
-  }
-  if (options.cues) {
-    for (const fontName of collectCueFontNames(
-      options.cues,
-      styles,
-      options.mergeMode ?? "inline",
-    )) {
-      pushFontName(styleFontNames, seenNames, fontName);
-    }
-  }
-  const mergeMode = options.mergeMode ?? "inline";
-  const needsCjkFallback = options.cues
-    ? cuesContainCjkText(options.cues, mergeMode)
-    : false;
   let matchedStyleDefaultFont: string | undefined;
   let fallbackDefaultFont: string | undefined;
 

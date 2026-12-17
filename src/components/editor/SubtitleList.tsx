@@ -43,6 +43,9 @@ import {
   ContextMenuTrigger,
 } from "../ui/context-menu";
 
+const ROW_HEIGHT = 28;
+const OVERSCAN = 8;
+
 type SubtitleListNotify = (variant: EditorToastVariant, text: string) => void;
 
 interface SubtitleListProps {
@@ -126,17 +129,31 @@ export function SubtitleList({
 
   const listRef = useRef<HTMLDivElement>(null);
   const selectedRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
+  const documentEpoch = useProjectStore((s) => s.documentEpoch);
+  const hasCues = cues.length > 0;
+  const [firstRow, setFirstRow] = useState(0);
+  const [viewportHeight, setViewportHeight] = useState(0);
+  const visibleCount = Math.ceil(viewportHeight / ROW_HEIGHT) + 1;
+  const first = Math.min(firstRow, Math.max(0, cues.length - visibleCount));
+  const start = Math.max(0, first - OVERSCAN);
+  const end = Math.min(cues.length, first + visibleCount + OVERSCAN);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const skipNextAutoScrollRef = useRef(false);
 
   useLayoutEffect(() => {
     const list = listRef.current;
+    if (!list) return;
     const savedScrollTop = useEditorViewStore.getState().listScrollTop;
-    if (list && savedScrollTop !== null) {
-      list.scrollTop = savedScrollTop;
-      skipNextAutoScrollRef.current = true;
-    }
-  }, []);
+    skipNextAutoScrollRef.current = savedScrollTop !== null;
+    list.scrollTop = savedScrollTop ?? 0;
+    setFirstRow(Math.floor(list.scrollTop / ROW_HEIGHT));
+    const measure = () => setViewportHeight(list.clientHeight);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [documentEpoch, hasCues]);
 
   useEffect(() => {
     if (skipNextAutoScrollRef.current) {
@@ -144,17 +161,25 @@ export function SubtitleList({
       return;
     }
 
-    if (selectedRef.current && listRef.current) {
-      const list = listRef.current;
-      const item = selectedRef.current;
+    const list = listRef.current;
+    if (!list || !selectedCueId) return;
+    const headerHeight = headerRef.current?.offsetHeight ?? 0;
+    const item = selectedRef.current;
+    if (item) {
       const listRect = list.getBoundingClientRect();
       const itemRect = item.getBoundingClientRect();
-
-      if (itemRect.top < listRect.top || itemRect.bottom > listRect.bottom) {
+      if (itemRect.top < listRect.top + headerHeight || itemRect.bottom > listRect.bottom) {
         item.scrollIntoView({ block: "center", behavior: "smooth" });
       }
+      return;
     }
-  }, [selectedCueId]);
+
+    // 跨窗口定位时目标行尚未挂载，直接按文档索引跳转。
+    const index = useProjectStore.getState().cues.findIndex((cue) => cue.id === selectedCueId);
+    if (index < 0) return;
+    list.scrollTop = Math.max(0, index * ROW_HEIGHT - (list.clientHeight - headerHeight - ROW_HEIGHT) / 2);
+    setFirstRow(Math.floor(list.scrollTop / ROW_HEIGHT));
+  }, [selectedCueId, documentEpoch, hasCues]);
 
   const applyCueListResult = (result: CueListActionResult | null): boolean => {
     if (!result) return false;
@@ -170,6 +195,7 @@ export function SubtitleList({
 
   const selectCueRange = useCallback(
     (targetId: string): string[] | null => {
+      const { cues } = useProjectStore.getState();
       const anchorId =
         useEditorViewStore.getState().selectionAnchorId ?? selectedCueId;
       const anchorIndex = anchorId
@@ -183,7 +209,7 @@ export function SubtitleList({
       const range = cues.slice(startIndex, endIndex + 1).map((cue) => cue.id);
       return targetIndex >= anchorIndex ? range : range.reverse();
     },
-    [cues, selectedCueId],
+    [selectedCueId],
   );
 
   // 行回调保持稳定标识（不依赖 activeCueIds），memo Row 在边界重渲染时才能 bail out
@@ -319,12 +345,12 @@ export function SubtitleList({
   return (
     <div
       ref={listRef}
-      onScroll={(event) =>
-        useEditorViewStore.setState({
-          listScrollTop: event.currentTarget.scrollTop,
-        })
-      }
-      className="h-full overflow-auto select-none px-2"
+      onScroll={(event) => {
+        const { scrollTop } = event.currentTarget;
+        setFirstRow(Math.floor(scrollTop / ROW_HEIGHT));
+        useEditorViewStore.setState({ listScrollTop: scrollTop });
+      }}
+      className="h-full overflow-auto select-none px-2 [overflow-anchor:none]"
     >
       <ContextMenu
         modal={false}
@@ -346,7 +372,7 @@ export function SubtitleList({
             }}
           >
             {/* Full-span sticky bar so gap-x does not let body content bleed through. */}
-            <div className="sticky top-0 z-10 col-span-full grid grid-cols-subgrid border-b border-border bg-card">
+            <div ref={headerRef} className="sticky top-0 z-10 col-span-full grid grid-cols-subgrid border-b border-border bg-card">
               {columns.map((column) => (
                 <div
                   key={`header-${column}`}
@@ -359,7 +385,9 @@ export function SubtitleList({
               ))}
             </div>
 
-            {cues.map((cue, index) => {
+            <div aria-hidden className="col-span-full" style={{ height: start * ROW_HEIGHT }} />
+            {cues.slice(start, end).map((cue, offset) => {
+              const index = start + offset;
               const isSelected =
                 selectedCueIds.includes(cue.id) || cue.id === selectedCueId;
               return (
@@ -380,6 +408,7 @@ export function SubtitleList({
                 />
               );
             })}
+            <div aria-hidden className="col-span-full" style={{ height: (cues.length - end) * ROW_HEIGHT }} />
           </div>
         </ContextMenuTrigger>
 
@@ -570,6 +599,7 @@ const SubtitleRow = memo(function SubtitleRow({
     <div
       ref={rowRef}
       data-cue-id={cue.id}
+      style={{ height: ROW_HEIGHT }}
       onClick={(event) => onCueClick(cue, event)}
       onContextMenu={() => onCueContextMenu(cue)}
       className={`col-span-full grid cursor-pointer grid-cols-subgrid items-center rounded py-1 text-sm transition-colors ${

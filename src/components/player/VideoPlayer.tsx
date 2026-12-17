@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { resolveActiveCueIds } from "@/services/activeCueTracker";
-import { selectLibassPreviewFonts } from "../../services/libassFontSelection";
+import { createLibassPreviewFontSelector } from "../../services/libassFontSelection";
 import { useVideoDisplayRect } from "../../hooks/useVideoDisplayRect";
 import { getPreviewFonts } from "../../services/previewFontDiscovery";
 import { getVideoInfo } from "../../services/tauri";
@@ -106,12 +106,10 @@ export function VideoPlayer({ videoPath }: VideoPlayerProps) {
   );
   const assStyles = useProjectStore((s) => s.assStyles);
   const assScriptInfo = useProjectStore((s) => s.assScriptInfo);
+  const selectFonts = useMemo(() => createLibassPreviewFontSelector(previewFonts), [previewFonts]);
   const previewFontSelection = useMemo(
-    () =>
-      selectLibassPreviewFonts(previewFonts, assStyles, {
-        cues,
-      }),
-    [assStyles, cues, previewFonts],
+    () => selectFonts(assStyles, { cues }),
+    [assStyles, cues, selectFonts],
   );
 
   const videoDisplayRect = useVideoDisplayRect(

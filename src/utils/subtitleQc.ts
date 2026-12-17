@@ -72,52 +72,79 @@ export function runQcChecks(
   cues: readonly SubtitleCue[],
   opts: QcOptions,
 ): QcIssue[] {
-  const issues: QcIssue[] = [];
-  const lineNo = new Map(cues.map((cue, i) => [cue.id, i + 1] as const));
-  const styleSet =
-    opts.knownStyles.length > 0 ? new Set(opts.knownStyles) : null;
-  const addIssue = (cue: SubtitleCue, rule: QcRule, message: string) => {
-    issues.push({
-      cueId: cue.id,
-      rule,
-      message: `#${lineNo.get(cue.id) ?? 0} ${message}`,
-    });
-  };
+  return createQcChecker(opts)(cues).issues();
+}
 
-  for (const cue of cues) {
+/** 每个文档独立使用；依赖 projectStore 的不可变行引用，配置改变时重建。 */
+export function createQcChecker(opts: QcOptions) {
+  const styleSet = opts.knownStyles.length ? new Set(opts.knownStyles) : null;
+  const checkRow = (cue: SubtitleCue, index: number) => {
+    const issues: QcIssue[] = [];
+    const addIssue = (rule: QcRule, message: string) => {
+      issues.push({ cueId: cue.id, rule, message: `#${index + 1} ${message}` });
+    };
     if (isVisuallyEmptyText(cue.primaryText)) {
-      addIssue(cue, "empty", "空字幕");
+      addIssue("empty", "空字幕");
     }
 
     if (cue.endMs <= cue.startMs) {
-      addIssue(cue, "bad-timing", "结束时间不大于开始时间");
+      addIssue("bad-timing", "结束时间不大于开始时间");
     }
 
     if (opts.durationMs > 0 && cue.endMs > opts.durationMs) {
-      addIssue(cue, "beyond-duration", "超出视频时长");
+      addIssue("beyond-duration", "超出视频时长");
     }
 
     const duration = cue.endMs - cue.startMs;
     if (duration > 0) {
       const cps = (charCountForCps(cue.primaryText) * 1000) / duration;
       if (cps > CPS_MAX) {
-        addIssue(cue, "high-cps", `每秒字符数过高 (${cps.toFixed(1)})`);
+        addIssue("high-cps", `每秒字符数过高 (${cps.toFixed(1)})`);
       }
     }
 
     const { maxLineChars, lineCount } = lineCharStats(cue.primaryText);
     if (maxLineChars > LINE_MAX_CHARS) {
-      addIssue(cue, "long-line", `单行过长 (${maxLineChars} 字)`);
+      addIssue("long-line", `单行过长 (${maxLineChars} 字)`);
     }
     if (lineCount > LINES_MAX) {
-      addIssue(cue, "many-lines", `换行过多 (${lineCount} 行)`);
+      addIssue("many-lines", `换行过多 (${lineCount} 行)`);
     }
 
     if (styleSet && !styleSet.has(cue.style)) {
-      addIssue(cue, "unknown-style", `未知样式「${cue.style}」`);
+      addIssue("unknown-style", `未知样式「${cue.style}」`);
     }
-  }
+    return issues;
+  };
 
+  let previous: readonly SubtitleCue[] = [];
+  let previousRows: QcIssue[][] = [];
+  let previousOverlaps: QcIssue[] = [];
+  return (cues: readonly SubtitleCue[]) => {
+    let timingChanged = cues.length !== previous.length;
+    let rowCount = 0;
+    const rows = cues.map((cue, i) => {
+      const old = previous[i];
+      // 行号写在提示中，只有同一位置的未变行可以复用。
+      const issues = cue === old ? previousRows[i] : checkRow(cue, i);
+      rowCount += issues.length;
+      timingChanged ||= cue.id !== old.id || cue.startMs !== old.startMs || cue.endMs !== old.endMs;
+      return issues;
+    });
+    const overlaps = timingChanged ? checkOverlaps(cues) : previousOverlaps;
+    previous = cues;
+    previousRows = rows;
+    previousOverlaps = overlaps;
+    return {
+      count: rowCount + overlaps.length,
+      issues: () => rows.flat().concat(overlaps),
+    };
+  };
+}
+
+function checkOverlaps(cues: readonly SubtitleCue[]): QcIssue[] {
+  const issues: QcIssue[] = [];
+  const lineNo = new Map(cues.map((cue, i) => [cue.id, i + 1] as const));
   // Overlap sweep: sort by start; track the earlier cue with the max end.
   // Any cue starting before that max end overlaps it — catches nested /
   // non-adjacent overlaps (A 0-10s, B 1-2s, C 3-4s: C overlaps A) that
@@ -128,11 +155,11 @@ export function runQcChecks(
   let maxEndCue: SubtitleCue | null = null;
   for (const cue of ordered) {
     if (maxEndCue && cue.startMs < maxEndCue.endMs) {
-      addIssue(
-        cue,
-        "overlap",
-        `与 #${lineNo.get(maxEndCue.id) ?? 0} 时间重叠`,
-      );
+      issues.push({
+        cueId: cue.id,
+        rule: "overlap",
+        message: `#${lineNo.get(cue.id)} 与 #${lineNo.get(maxEndCue.id)} 时间重叠`,
+      });
     }
     if (!maxEndCue || cue.endMs > maxEndCue.endMs) maxEndCue = cue;
   }

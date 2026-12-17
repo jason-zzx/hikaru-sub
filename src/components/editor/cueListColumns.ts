@@ -16,15 +16,6 @@ export type CueListColumn =
   | "style"
   | "text";
 
-const OPTIONAL_ORDER: OptionalDialogueColumn[] = [
-  "layer",
-  "name",
-  "marginL",
-  "marginR",
-  "marginV",
-  "effect",
-];
-
 /**
  * Grid track sizes for each column.
  * Start/end hug ASS time `H:MM:SS.cc`; style hugs content (cap long names);
@@ -53,42 +44,33 @@ function isNonEmpty(value: string | undefined): boolean {
   return (value ?? "").trim() !== "";
 }
 
+// 六个可选列最多 64 种组合；正文变化时复用列引用，避免所有 memo 行失效。
+const layouts = new Map<string, CueListColumnVisibility>();
+
 /** Document-level optional Dialogue columns in ASS Format order. */
 export function getCueListColumnVisibility(
   cues: SubtitleCue[],
 ): CueListColumnVisibility {
-  const showLayer = cues.some((cue) => cue.layer !== 0);
-  const showName = cues.some((cue) => isNonEmpty(cue.name));
-  const showMarginL = cues.some((cue) => (cue.marginL ?? 0) !== 0);
-  const showMarginR = cues.some((cue) => (cue.marginR ?? 0) !== 0);
-  const showMarginV = cues.some((cue) => (cue.marginV ?? 0) !== 0);
-  const showEffect = cues.some((cue) => isNonEmpty(cue.effect));
-
-  const optionalVisible: Record<OptionalDialogueColumn, boolean> = {
-    layer: showLayer,
-    name: showName,
-    marginL: showMarginL,
-    marginR: showMarginR,
-    marginV: showMarginV,
-    effect: showEffect,
-  };
-
-  // Always: # | Start | End | Style | Text
-  // Optional insert in Format order: Layer after #; Name after Style;
-  // margins/Effect between Name and Text.
   const columns: CueListColumn[] = ["index"];
-  if (optionalVisible.layer) columns.push("layer");
+  if (cues.some((cue) => cue.layer !== 0)) columns.push("layer");
   columns.push("start", "end", "style");
-  for (const key of OPTIONAL_ORDER) {
-    if (key === "layer") continue;
-    if (optionalVisible[key]) columns.push(key);
-  }
+  if (cues.some((cue) => isNonEmpty(cue.name))) columns.push("name");
+  if (cues.some((cue) => (cue.marginL ?? 0) !== 0)) columns.push("marginL");
+  if (cues.some((cue) => (cue.marginR ?? 0) !== 0)) columns.push("marginR");
+  if (cues.some((cue) => (cue.marginV ?? 0) !== 0)) columns.push("marginV");
+  if (cues.some((cue) => isNonEmpty(cue.effect))) columns.push("effect");
   columns.push("text");
 
-  return {
+  const layoutKey = columns.join(",");
+  const cached = layouts.get(layoutKey);
+  if (cached) return cached;
+
+  const layout = {
     columns,
     gridTemplate: columns.map((col) => COLUMN_TRACK[col]).join(" "),
   };
+  layouts.set(layoutKey, layout);
+  return layout;
 }
 
 export const CUE_LIST_COLUMN_LABELS: Record<CueListColumn, string> = {

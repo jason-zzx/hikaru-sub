@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { SubtitleCue } from "../types";
 import {
   collectOverlappingCueIds,
+  createQcChecker,
   CPS_MAX,
   cuesOverlap,
   LINE_MAX_CHARS,
@@ -38,6 +39,30 @@ describe("cuesOverlap / collectOverlappingCueIds", () => {
     expect([...collectOverlappingCueIds(cues, "a")]).toEqual(["b"]);
     expect(collectOverlappingCueIds(cues, null).size).toBe(0);
     expect(collectOverlappingCueIds(cues, "missing").size).toBe(0);
+  });
+});
+
+describe("createQcChecker", () => {
+  it("keeps counts and line numbers in sync across edits, retiming, reorder and undo", () => {
+    const opts = { durationMs: 4000, knownStyles: ["Default"] };
+    const check = createQcChecker(opts);
+    const a = cue("a", 0, 2000, "");
+    const b = cue("b", 1000, 3000, "", "Missing");
+    const first = check([a, b]);
+    expect(first.count).toBe(4);
+    const fixed = { ...a, primaryText: "ok" };
+    const second = check([fixed, b]);
+    expect(second.count).toBe(3);
+    expect(second.issues()[0]).toBe(first.issues()[1]);
+    expect(second.issues()[2]).toBe(first.issues()[3]);
+    const moved = { ...b, startMs: 2000, endMs: 5000 };
+    for (const rows of [[fixed, moved], [moved, fixed], [a], [b, a], [fixed, b], [a, b], []]) {
+      const result = check(rows);
+      const expected = runQcChecks(rows, opts);
+      expect(result.count).toBe(expected.length);
+      expect(result.issues()).toEqual(expected);
+    }
+    expect(first.issues()).toEqual(runQcChecks([a, b], opts));
   });
 });
 

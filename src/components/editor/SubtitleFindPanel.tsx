@@ -16,7 +16,7 @@ import {
   replaceInCues,
   type SubtitleFilters,
 } from "../../utils/subtitleSearch";
-import { runQcChecks, type QcRule } from "../../utils/subtitleQc";
+import { createQcChecker, type QcRule } from "../../utils/subtitleQc";
 import {
   formatTimeInput,
   parseTimeInput,
@@ -89,12 +89,14 @@ export const SubtitleFindPanel = forwardRef<
     };
   }, [style, emptyOnly, startText, endText]);
 
-  const matchIds = useMemo(
-    () => collectMatches(cues, query, filters),
-    [cues, query, filters],
-  );
+  const finding = open && tab === "find";
+  const matchIds = useMemo(() => {
+    if (!finding) return [];
+    return collectMatches(cues, query, filters);
+  }, [finding, cues, query, filters]);
 
   const styleOptions = useMemo(() => {
+    if (!finding) return [];
     const names = new Set<string>();
     for (const s of assStyles) names.add(s.name);
     for (const c of cues) if (c.style) names.add(c.style);
@@ -102,16 +104,15 @@ export const SubtitleFindPanel = forwardRef<
       { value: "__all__", label: "全部样式" },
       ...[...names].sort().map((name) => ({ value: name, label: name })),
     ];
-  }, [assStyles, cues]);
+  }, [finding, assStyles, cues]);
 
-  const qcIssues = useMemo(
-    () =>
-      runQcChecks(cues, {
-        durationMs,
-        knownStyles: assStyles.map((s) => s.name),
-      }),
-    [cues, durationMs, assStyles],
+  const documentEpoch = useProjectStore((s) => s.documentEpoch);
+  const checkQc = useMemo(
+    () => createQcChecker({ durationMs, knownStyles: assStyles.map((s) => s.name) }),
+    [documentEpoch, durationMs, assStyles],
   );
+  const qc = useMemo(() => checkQc(cues), [checkQc, cues]);
+  const qcIssues = useMemo(() => open && tab === "qc" ? qc.issues() : [], [open, tab, qc]);
 
   const locate = (cueId: string | null) => {
     if (!cueId) {
@@ -227,7 +228,7 @@ export const SubtitleFindPanel = forwardRef<
             <Search className="size-3.5 shrink-0" aria-hidden />
             <span className="min-w-0 flex-1 truncate font-medium uppercase tracking-wider">
               查找 / 质检
-              {qcIssues.length > 0 ? ` · ${qcIssues.length}` : ""}
+              {qc.count > 0 ? ` · ${qc.count}` : ""}
             </span>
             {open ? (
               <ChevronUp className="size-3.5 shrink-0" aria-hidden />
@@ -244,7 +245,7 @@ export const SubtitleFindPanel = forwardRef<
                 查找替换
               </TabsTrigger>
               <TabsTrigger value="qc" className="flex-1 text-xs">
-                质检 ({qcIssues.length})
+                质检 ({qc.count})
               </TabsTrigger>
             </TabsList>
 

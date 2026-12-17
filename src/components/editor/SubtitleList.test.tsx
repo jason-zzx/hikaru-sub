@@ -80,6 +80,41 @@ describe("SubtitleList", () => {
   });
   afterEach(cleanup);
 
+  it("re-renders only the edited row unless the visible columns change", () => {
+    render(<SubtitleList />);
+    vi.mocked(formatAssTime).mockClear();
+    act(() => useProjectStore.getState().updateCue("a", { primaryText: "edited" }));
+    expect(screen.getByText("edited")).toBeTruthy();
+    expect(formatAssTime).toHaveBeenCalledTimes(2);
+    act(() => useProjectStore.getState().updateCue("b", { layer: 1 }));
+    expect(screen.getByText("Layer")).toBeTruthy();
+    expect(formatAssTime).toHaveBeenCalledTimes(6);
+  });
+
+  it("windows long lists, restores a distant viewport and selects across unmounted rows", () => {
+    const rows = Array.from({ length: 10000 }, (_, i) => ({
+      ...cues[0], id: `c${i}`, primaryText: `row ${i}`, layer: i === 9999 ? 1 : 0,
+    }));
+    useProjectStore.setState({ cues: rows });
+    usePlaybackStore.getState().setSelectedCueId("c0");
+    const view = render(<SubtitleList />);
+    const list = view.container.firstElementChild as HTMLElement;
+    Object.defineProperty(list, "clientHeight", { value: 280 });
+    expect(screen.getByText("Layer")).toBeTruthy();
+    expect(list.querySelectorAll("[data-cue-id]").length).toBeLessThan(40);
+    fireEvent.click(rowFor("row 0"));
+    fireEvent.scroll(list, { target: { scrollTop: 28000 } });
+    expect(screen.queryByText("row 0")).toBeNull();
+    expect(rowFor("row 1000").firstElementChild?.textContent).toBe("1001");
+    view.unmount();
+    render(<SubtitleList />);
+    fireEvent.click(rowFor("row 1000"), { shiftKey: true });
+    expect(usePlaybackStore.getState().selectedCueIds).toHaveLength(1001);
+    act(() => usePlaybackStore.getState().setSelectedCueId("c9999"));
+    expect(rowFor("row 9999").firstElementChild?.textContent).toBe("10000");
+    expect(screen.queryByText("row 1000")).toBeNull();
+  });
+
   it("keeps the cue under the playhead highlighted while paused", () => {
     // 行高亮改由 activeCueIds（activeCueTracker 维护）驱动，不再按帧读 currentTimeMs
     usePlaybackStore.setState({
