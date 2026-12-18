@@ -140,6 +140,15 @@ export function IconBurn({ className = defaults }: IconProps) {
   );
 }
 
+export function IconLoopSegment({ className = defaults }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="m16 2 3 3-3 3M19 5H7a4 4 0 0 0-4 4v2m5 11-3-3 3-3m-3 3h12a4 4 0 0 0 4-4v-2" />
+    </svg>
+  );
+}
+
 export function IconPlaySegment({ className = defaults }: IconProps) {
   return (
     <svg

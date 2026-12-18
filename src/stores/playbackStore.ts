@@ -11,6 +11,13 @@ interface PlaybackSeekRequest {
 export interface SegmentStop {
   cueId: string;
   stopMs: number;
+  loopStartMs?: number;
+}
+
+export function exitLoopOnSelection(state: PlaybackState, id: string | null) {
+  return state.segmentPlayback?.loopStartMs !== undefined && state.selectedCueId !== id
+    ? { segmentPlayback: null, isPlaying: false }
+    : {};
 }
 
 export function findSegmentStopCue(
@@ -92,7 +99,7 @@ const initialPlaybackState = {
   seekRequest: null as PlaybackSeekRequest | null,
 };
 
-export const usePlaybackStore = create<PlaybackState>((set) => ({
+export const usePlaybackStore = create<PlaybackState>((set, get) => ({
   ...initialPlaybackState,
   // 停点上的等值回写（rAF cleanup / 暂停后 timeupdate）保留驻留标记；移动即清除
   setCurrentTime: (ms) =>
@@ -105,28 +112,21 @@ export const usePlaybackStore = create<PlaybackState>((set) => ({
         : { currentTimeMs: ms };
     }),
   setDuration: (ms) => set({ durationMs: ms }),
-  // 暂停即视为片段播放结束：统一清除段播终点与启动快照；恢复播放离开停点驻留
+  // 单次段播暂停时结束；循环暂停保留区间，便于继续。
   setPlaying: (playing) =>
     set((state) => {
       if (playing) {
         if (state.isPlaying && state.segmentStop === null) return state;
         return { isPlaying: true, segmentStop: null };
       }
+      if (state.segmentPlayback?.loopStartMs !== undefined) {
+        return state.isPlaying ? { isPlaying: false } : state;
+      }
       if (!state.isPlaying && state.segmentPlayback === null) return state;
       return { isPlaying: false, segmentPlayback: null };
     }),
   // 有效选择变化 = 用户焦点移动：解除停点驻留；相同选择写回是纯 no-op。
-  setSelectedCueId: (id) =>
-    set((state) => {
-      const selectedCueIds = id ? [id] : [];
-      if (
-        state.selectedCueId === id &&
-        sameCueIds(state.selectedCueIds, selectedCueIds)
-      ) {
-        return state;
-      }
-      return { selectedCueId: id, selectedCueIds, segmentStop: null };
-    }),
+  setSelectedCueId: (id) => get().setSelectedCueIds(id ? [id] : []),
   setSelectedCueIds: (ids) => {
     const selectedCueIds = [...new Set(ids)];
     const selectedCueId = selectedCueIds[selectedCueIds.length - 1] ?? null;
@@ -137,15 +137,10 @@ export const usePlaybackStore = create<PlaybackState>((set) => ({
       ) {
         return state;
       }
-      return { selectedCueIds, selectedCueId, segmentStop: null };
+      return { selectedCueIds, selectedCueId, segmentStop: null, ...exitLoopOnSelection(state, selectedCueId) };
     });
   },
-  clearCueSelection: () =>
-    set((state) =>
-      state.selectedCueId === null && state.selectedCueIds.length === 0
-        ? state
-        : { selectedCueId: null, selectedCueIds: [], segmentStop: null },
-    ),
+  clearCueSelection: () => get().setSelectedCueIds([]),
   setFps: (fps) => set({ fps }),
   setSegmentPlayback: (segmentPlayback) => set({ segmentPlayback }),
   setSegmentStop: (stop) => set({ segmentStop: stop }),

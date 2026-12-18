@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("../../services/playbackActions", () => ({
   playSelectedCueSegment: mocks.playSelectedCueSegment,
+  toggleCueLoop: vi.fn(),
 }));
 
 import { PlaybackControls } from "./PlaybackControls";
@@ -58,6 +59,15 @@ describe("PlaybackControls 用户意图 seek", () => {
 });
 
 describe("PlaybackControls 播放当前行按钮", () => {
+  it("暂停时仍显示循环选中状态", () => {
+    usePlaybackStore.setState({
+      selectedCueId: "a",
+      segmentPlayback: { cueId: "a", loopStartMs: 0, stopMs: 1000 },
+    });
+    render(<PlaybackControls />);
+    expect(screen.getByRole("button", { name: /停止循环/, pressed: true })).toBeTruthy();
+  });
+
   it("渲染按钮并带 R 快捷键 tooltip", () => {
     usePlaybackStore.setState({ selectedCueId: "a", selectedCueIds: ["a"] });
     render(<PlaybackControls />);

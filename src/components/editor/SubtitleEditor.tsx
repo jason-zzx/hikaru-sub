@@ -24,6 +24,7 @@ import {
   nextAfterCommit,
   selectCueAfterDelete,
 } from "../../services/editorActions";
+import { playSelectedCueSegment } from "../../services/playbackActions";
 import { makeTextOp } from "../../services/editorTextHistory";
 import {
   applyAlignmentReplace,
@@ -269,11 +270,15 @@ export const SubtitleEditor = forwardRef<
     consumePendingCaretRestore,
   ]);
 
-  useEffect(() => {
-    if (editorFocusNonce > 0) {
-      textRef.current?.focus();
-    }
-  }, [editorFocusNonce]);
+  const lastFocusNonce = useRef(editorFocusNonce);
+  useLayoutEffect(() => {
+    const requested = lastFocusNonce.current !== editorFocusNonce;
+    lastFocusNonce.current = editorFocusNonce;
+    const textarea = textRef.current;
+    if (!textarea || (!requested && document.activeElement !== textarea)) return;
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+  }, [editorFocusNonce, selectedCueId]);
 
   const setTimeValue = (field: TimeField, value: string) => {
     pendingTimeFieldRef.current = field;
@@ -310,12 +315,6 @@ export const SubtitleEditor = forwardRef<
     });
   };
 
-  const commitDraft = () => {
-    if (!selectedCue) return false;
-    commitTimeDraft("end");
-    return true;
-  };
-
   const handleBlur = () => {
     if (escapingRef.current) return;
     acceptTextSession();
@@ -332,7 +331,7 @@ export const SubtitleEditor = forwardRef<
 
   const commitAndNext = () => {
     if (!selectedCue) return;
-    if (!commitDraft()) return;
+    commitTimeDraft();
 
     const committedCues = useProjectStore.getState().cues;
     const followUp = nextAfterCommit(committedCues, selectedCue.id);
@@ -652,6 +651,19 @@ export const SubtitleEditor = forwardRef<
     if (localDef.action === "discard-draft") {
       e.preventDefault();
       discardAndBlur(e.currentTarget);
+      return;
+    }
+    if (localDef.action === "commit-play-next" || localDef.action === "commit-play-prev") {
+      e.preventDefault();
+      if (e.repeat || !selectedCue) return;
+      commitTimeDraft();
+      acceptTextSession();
+      const rows = useProjectStore.getState().cues;
+      const index = rows.findIndex((cue) => cue.id === selectedCue.id);
+      const next = rows[index + (localDef.action === "commit-play-next" ? 1 : -1)];
+      if (index < 0 || !next) return;
+      setSelectedCueId(next.id);
+      playSelectedCueSegment();
       return;
     }
     if (localDef.action === "commit-and-next") {

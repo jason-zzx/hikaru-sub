@@ -89,6 +89,18 @@ export function VideoPlayer({ videoPath }: VideoPlayerProps) {
   // 并消费启动段播时捕获的 cue 快照，不能改读收尾时的当前选择。
   const completeSegmentStop = useCallback(
     (video: HTMLVideoElement, segment: SegmentStop) => {
+      if (segment.loopStartMs !== undefined) {
+        const pb = usePlaybackStore.getState();
+        if (!pb.isPlaying) return;
+        if (segment.loopStartMs >= video.duration * 1000) {
+          usePlaybackStore.setState({ isPlaying: false, segmentPlayback: null });
+          return;
+        }
+        video.currentTime = segment.loopStartMs / 1000;
+        pb.setCurrentTime(segment.loopStartMs);
+        if (video.paused) video.play().catch(() => pb.setPlaying(false));
+        return;
+      }
       segmentEndRef.current = segment.stopMs;
       const activeCueIds = resolveActiveCueIds(
         useProjectStore.getState().cues,
@@ -404,8 +416,21 @@ export function VideoPlayer({ videoPath }: VideoPlayerProps) {
     };
 
     const handlePlay = () => setPlaying(true);
-    const handlePause = () => setPlaying(false);
-    const handleEnded = () => setPlaying(false);
+    const handlePause = () => {
+      if (!video.paused) return;
+      const { segmentPlayback } = usePlaybackStore.getState();
+      if (video.ended && segmentPlayback?.loopStartMs !== undefined) return;
+      setPlaying(false);
+    };
+    const handleEnded = () => {
+      const { segmentPlayback } = usePlaybackStore.getState();
+      if (segmentPlayback?.loopStartMs !== undefined) {
+        // timeupdate 可能已先回绕；不要消费上一次播放排队的 ended。
+        if (video.ended) completeSegmentStop(video, segmentPlayback);
+        return;
+      }
+      setPlaying(false);
+    };
 
     // seek 完成后复位回写门闩。常驻监听（随 videoSrc 生命周期），不由 seek 效应挂卸：
     // 连续 seek 时旧效应 cleanup 会摘掉一次性监听，若第二次请求落入死区早退，
@@ -453,9 +478,8 @@ export function VideoPlayer({ videoPath }: VideoPlayerProps) {
         video.currentTime * 1000 >= segmentPlayback.stopMs
       ) {
         completeSegmentStop(video, segmentPlayback);
-        return;
-      }
-      if (!isSeekingRef.current && video.readyState >= 1) {
+        if (segmentPlayback.loopStartMs === undefined) return;
+      } else if (!isSeekingRef.current && video.readyState >= 1) {
         setCurrentTime(Math.floor(video.currentTime * 1000));
       }
       rafId = requestAnimationFrame(tick);
@@ -485,7 +509,7 @@ export function VideoPlayer({ videoPath }: VideoPlayerProps) {
       if (video && !video.paused) {
         video.pause();
       }
-      usePlaybackStore.getState().setPlaying(false);
+      usePlaybackStore.setState({ isPlaying: false, segmentPlayback: null });
     };
   }, []);
 
@@ -530,7 +554,9 @@ export function VideoPlayer({ videoPath }: VideoPlayerProps) {
 
       // 暂停时收小死区以放行逐帧步进（一帧约 16-42ms）；播放时保留较大死区压制
       // rAF/timeupdate 回写残差（≤~16ms）避免播放中误 seek。播放中逐帧步进为既有限制。
-      const deadbandMs = usePlaybackStore.getState().isPlaying ? 100 : 5;
+      // 段播必须回到句首，即使重播时离句首不足 100ms。
+      const pb = usePlaybackStore.getState();
+      const deadbandMs = pb.segmentPlayback ? 1 : pb.isPlaying ? 100 : 5;
       if (Math.abs(video.currentTime * 1000 - targetMs) < deadbandMs) return;
 
       // seeked 复位由常驻监听（视频事件效应）负责，本效应重执行不会摘掉它；

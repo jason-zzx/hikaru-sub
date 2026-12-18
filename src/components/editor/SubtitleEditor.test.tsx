@@ -3,6 +3,7 @@ import { createRef } from "react";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useEditorHotkeys } from "../../hooks/useEditorHotkeys";
 import { createDefaultStyles } from "@/lib/ass";
 import { useProjectStore } from "../../stores/projectStore";
 import { usePlaybackStore } from "../../stores/playbackStore";
@@ -64,6 +65,53 @@ describe("SubtitleEditor text history", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("听校切换保持焦点、定位末尾，首尾只提交，不创建或重播", async () => {
+    reset([cue("a", "abc"), { ...cue("b", "abc"), startMs: 2000, endMs: 3000 }]);
+    render(<SubtitleEditor />);
+    const ta = subtitleTextarea();
+    const user = userEvent.setup();
+    await user.type(ta, "d");
+    const step = (shiftKey: boolean) => fireEvent.keyDown(ta, { key: "Enter", ctrlKey: true, shiftKey });
+    step(true);
+    expect(usePlaybackStore.getState().isPlaying).toBe(false);
+    step(false);
+    expect(usePlaybackStore.getState().segmentPlayback).toEqual({ cueId: "b", stopMs: 3000 });
+    expect(document.activeElement).toBe(ta);
+    expect(ta.selectionStart).toBe(3);
+    await user.type(ta, "!");
+    const seek = usePlaybackStore.getState().seekRequest;
+    step(false);
+    expect(usePlaybackStore.getState().seekRequest).toBe(seek);
+    expect(useProjectStore.getState().cues.map((row) => row.primaryText)).toEqual(["abcd", "abc!"]);
+    step(true);
+    expect(usePlaybackStore.getState().segmentPlayback?.cueId).toBe("a");
+    expect(ta.selectionStart).toBe(4);
+  });
+
+  it("F2 与 Alt 导航定位正文末尾，播放按键保留选区且不干扰输入法", () => {
+    function Editor() {
+      useEditorHotkeys({ onSave: vi.fn(), onToggleHelp: vi.fn(), onUndo: vi.fn(), onRedo: vi.fn() });
+      return <SubtitleEditor />;
+    }
+    reset([cue("a", "abc"), cue("b", "abc")]);
+    render(<Editor />);
+    const ta = subtitleTextarea();
+    fireEvent.keyDown(document.body, { key: "F2" });
+    expect(document.activeElement).toBe(ta);
+    expect(ta.selectionStart).toBe(3);
+    ta.setSelectionRange(1, 2);
+    fireEvent.keyDown(ta, { key: "r", altKey: true, isComposing: true });
+    expect(usePlaybackStore.getState().isPlaying).toBe(false);
+    fireEvent.keyDown(ta, { key: "l", altKey: true });
+    fireEvent.keyDown(ta, { key: "p", ctrlKey: true });
+    fireEvent.keyDown(ta, { key: "r", altKey: true });
+    expect(usePlaybackStore.getState().segmentPlayback?.loopStartMs).toBe(0);
+    expect([ta.selectionStart, ta.selectionEnd]).toEqual([1, 2]);
+    fireEvent.keyDown(ta, { key: "ArrowDown", altKey: true });
+    expect(usePlaybackStore.getState().selectedCueId).toBe("b");
+    expect([ta.selectionStart, ta.selectionEnd]).toEqual([3, 3]);
   });
 
   it("applies a toolbar font to the latest text after typing", async () => {

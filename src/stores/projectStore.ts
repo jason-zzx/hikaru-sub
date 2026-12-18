@@ -10,7 +10,7 @@ import {
   type TextSelection,
 } from "../services/editorTextHistory";
 import { useEditorViewStore } from "./editorViewStore";
-import { usePlaybackStore } from "./playbackStore";
+import { exitLoopOnSelection, usePlaybackStore } from "./playbackStore";
 
 type TextSelectionSnapshot = {
   cueId: string;
@@ -225,6 +225,7 @@ function normalizeContext(
 
 function applyPlaybackContext(context: EditorContextSnapshot): void {
   usePlaybackStore.setState({
+    ...exitLoopOnSelection(usePlaybackStore.getState(), context.activeCueId),
     selectedCueId: context.activeCueId,
     selectedCueIds: context.selectedCueIds,
   });

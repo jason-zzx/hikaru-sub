@@ -1,23 +1,28 @@
-import { useProjectStore } from "../stores/projectStore";
 import { usePlaybackStore } from "../stores/playbackStore";
+import { useProjectStore } from "../stores/projectStore";
 
-/**
- * 播放当前选中行（R / play-segment 与控制条按钮共用实现）：
- * - 片段播放进行中再次触发 = 暂停中断（setPlaying(false) 清除 segmentPlayback）；
- * - 否则 seek 到选中行起点，播放到 endMs 自动停止；
- * - 无选中行时 no-op。
- */
-export function playSelectedCueSegment() {
+function startSegment(loop: boolean) {
   const pb = usePlaybackStore.getState();
-  if (pb.isPlaying && pb.segmentPlayback !== null) {
-    pb.setPlaying(false);
-    return;
-  }
-  const cue = useProjectStore
-    .getState()
-    .cues.find((c) => c.id === pb.selectedCueId);
-  if (!cue) return;
+  const cue = useProjectStore.getState().cues.find((c) => c.id === pb.selectedCueId);
+  if (!cue || cue.endMs <= cue.startMs) return;
+  if (pb.durationMs > 0 && cue.startMs >= pb.durationMs) return;
   pb.requestSeek(cue.startMs);
-  pb.setSegmentPlayback({ cueId: cue.id, stopMs: cue.endMs });
+  pb.setSegmentPlayback({
+    cueId: cue.id,
+    stopMs: cue.endMs,
+    ...(loop && { loopStartMs: cue.startMs }),
+  });
   pb.setPlaying(true);
+}
+
+export function playSelectedCueSegment() {
+  startSegment(usePlaybackStore.getState().segmentPlayback?.loopStartMs !== undefined);
+}
+
+export function toggleCueLoop() {
+  if (usePlaybackStore.getState().segmentPlayback?.loopStartMs !== undefined) {
+    usePlaybackStore.setState({ segmentPlayback: null, isPlaying: false });
+  } else {
+    startSegment(true);
+  }
 }

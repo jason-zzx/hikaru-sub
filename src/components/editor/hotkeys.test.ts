@@ -40,6 +40,19 @@ describe("isEditableTarget", () => {
 });
 
 describe("findHotkey", () => {
+  it("正文听校键不接管其他输入框，重绑后仍限制作用域", () => {
+    const defs = applyEditorHotkeyOverrides([
+      { id: "play-segment-alt", key: "k", ctrl: false, alt: true, shift: false },
+    ]);
+    const target = { ...TEXTAREA, id: "editor-subtitle-text" };
+    expect(findHotkey(ev({ key: "k", altKey: true, target }), defs)?.action).toBe("play-segment");
+    for (const other of [TEXTAREA, INPUT]) {
+      expect(findHotkey(ev({ key: "k", altKey: true, target: other }), defs)).toBeNull();
+      expect(findHotkey(ev({ key: "l", altKey: true, target: other }))).toBeNull();
+      expect(findHotkey(ev({ key: "F2", target: other }))).toBeNull();
+    }
+  });
+
   it("框外方向键匹配帧步进与导航", () => {
     expect(findHotkey(ev({ key: "ArrowRight", target: BODY }))?.action).toBe("frame-next");
     expect(findHotkey(ev({ key: "ArrowDown", target: BODY }))?.action).toBe("select-next");

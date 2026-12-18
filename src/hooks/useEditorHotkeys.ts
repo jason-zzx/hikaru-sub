@@ -15,7 +15,7 @@ import {
   selectCueAndSeek,
   selectCueByOffset,
 } from "../services/editorActions";
-import { playSelectedCueSegment } from "../services/playbackActions";
+import { playSelectedCueSegment, toggleCueLoop } from "../services/playbackActions";
 import {
   copyCuesToSystemClipboard,
   cutCuesToSystemClipboard,
@@ -184,6 +184,8 @@ export function buildEditorActions(
     "boundary-prev": () => boundaryJump(-1),
     "boundary-next": () => boundaryJump(1),
     "play-segment": playSelectedCueSegment,
+    "toggle-loop": toggleCueLoop,
+    "focus-subtitle": () => useUiStore.getState().requestEditorFocus(),
     "stamp-start": () => stamp("startMs"),
     "stamp-end": () => stamp("endMs"),
     "new-cue": newCue,

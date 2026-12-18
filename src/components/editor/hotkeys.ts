@@ -3,6 +3,7 @@ import type { EditorHotkeyOverride } from "../../types";
 export type HotkeyScope =
   | "global"
   | "outside-input"
+  | "outside-or-subtitle"
   | "inside-input"
   /** Project undo/redo: outside inputs, or inside marked persistent cue-edit controls. */
   | "history-command";
@@ -25,6 +26,10 @@ export type EditorActionId =
   | "boundary-prev"
   | "boundary-next"
   | "play-segment"
+  | "toggle-loop"
+  | "focus-subtitle"
+  | "commit-play-next"
+  | "commit-play-prev"
   | "stamp-start"
   | "stamp-end"
   | "new-cue"
@@ -79,12 +84,17 @@ export const EDITOR_HOTKEYS: HotkeyDef[] = [
   { id: "frame-fast-next", key: "ArrowRight", alt: true, scope: "outside-input", action: "frame-fast-next", description: "快进 10 帧", category: "播放" },
   { id: "boundary-prev", key: "ArrowLeft", ctrl: true, scope: "outside-input", action: "boundary-prev", description: "跳至上一个字幕边界", category: "播放" },
   { id: "boundary-next", key: "ArrowRight", ctrl: true, scope: "outside-input", action: "boundary-next", description: "跳至下一个字幕边界", category: "播放" },
-  { id: "play-segment", key: "r", scope: "outside-input", action: "play-segment", description: "播放当前字幕段（再按中断）", category: "播放" },
+  { id: "play-segment", key: "r", scope: "outside-input", action: "play-segment", description: "播放当前字幕段（再按重播）", category: "播放" },
+  { id: "play-segment-alt", key: "r", alt: true, scope: "outside-or-subtitle", action: "play-segment", description: "重播当前字幕段（编辑框内可用）", category: "播放" },
+  { id: "toggle-loop", key: "l", alt: true, scope: "outside-or-subtitle", action: "toggle-loop", description: "循环播放当前字幕段（编辑框内可用）", category: "播放" },
   // 对轴打点
   { id: "stamp-start", key: "3", ctrl: true, scope: "global", action: "stamp-start", description: "播放位置写入开始时间", category: "打点" },
   { id: "stamp-end", key: "4", ctrl: true, scope: "global", action: "stamp-end", description: "播放位置写入结束时间", category: "打点" },
   // 编辑操作
   { id: "commit-and-next", key: "Enter", scope: "inside-input", action: "commit-and-next", description: "提交并跳到下一条（最后一条时追加新行）", category: "编辑", handledLocally: true },
+  { id: "focus-subtitle", key: "F2", scope: "outside-or-subtitle", action: "focus-subtitle", description: "聚焦字幕正文末尾", category: "编辑" },
+  { id: "commit-play-next", key: "Enter", ctrl: true, scope: "inside-input", action: "commit-play-next", description: "提交并播放下一条", category: "编辑", handledLocally: true },
+  { id: "commit-play-prev", key: "Enter", ctrl: true, shift: true, scope: "inside-input", action: "commit-play-prev", description: "提交并播放上一条", category: "编辑", handledLocally: true },
   { id: "insert-newline", key: "Enter", shift: true, scope: "inside-input", action: "insert-newline", description: "插入换行", category: "编辑", handledLocally: true },
   { id: "discard-draft", key: "Escape", scope: "inside-input", action: "discard-draft", description: "放弃未提交草稿并失焦", category: "编辑", handledLocally: true },
   { id: "new-cue", key: "Insert", scope: "outside-input", action: "new-cue", description: "在播放头位置新建字幕", category: "编辑" },
@@ -316,6 +326,8 @@ export function findHotkey(
     if (!!def.shift !== e.shiftKey) continue;
     if (def.scope === "outside-input" && inEditable) continue;
     if (def.scope === "inside-input" && !inEditable) continue;
+    if (def.scope === "outside-or-subtitle" && inEditable &&
+        (e.target as HTMLElement).id !== "editor-subtitle-text") continue;
     if (def.scope === "history-command") {
       // Outside editable: always; inside: only marked persistent cue controls.
       if (inEditable && !isHistoryCommandTarget(e.target)) continue;

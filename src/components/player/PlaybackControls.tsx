@@ -1,5 +1,5 @@
 import { FastForward, Pause, Play, Redo2, Rewind, Undo2 } from "lucide-react";
-import { playSelectedCueSegment } from "../../services/playbackActions";
+import { playSelectedCueSegment, toggleCueLoop } from "../../services/playbackActions";
 import { usePlaybackStore } from "../../stores/playbackStore";
 import { formatPlaybackTime } from "../../utils/formatTime";
 import {
@@ -7,7 +7,7 @@ import {
   formatActionShortcutTitle,
   type HotkeyDef,
 } from "../editor/hotkeys";
-import { IconPlaySegment } from "../layout/NavIcons";
+import { IconLoopSegment, IconPlaySegment } from "../layout/NavIcons";
 import { Button } from "../ui/button";
 import { Slider } from "../ui/slider";
 
@@ -51,6 +51,10 @@ export function PlaybackControls({
     "play-segment",
     hotkeys,
   );
+  const looping = usePlaybackStore((s) => s.segmentPlayback?.loopStartMs !== undefined);
+  const loopTitle = formatActionShortcutTitle(
+    looping ? "停止循环" : "循环播放当前行", "toggle-loop", hotkeys,
+  );
   const undoTitle = formatActionShortcutTitle("撤销", "undo", hotkeys);
   const redoTitle = formatActionShortcutTitle("重做", "redo", hotkeys);
 
@@ -72,6 +76,7 @@ export function PlaybackControls({
         type="button"
         variant="ghost"
         size="icon"
+        onMouseDown={(e) => e.preventDefault()}
         onClick={() => setPlaying(!isPlaying)}
         title={togglePlayTitle}
         aria-label={togglePlayTitle}
@@ -90,17 +95,32 @@ export function PlaybackControls({
         <FastForward className="size-4" />
       </Button>
 
-      {/* 播放当前行：与 R（play-segment）共用 playSelectedCueSegment，段播中再点=中断 */}
+      {/* 与 R / Alt + R 共用从头重播行为 */}
       <Button
         type="button"
         variant="ghost"
         size="icon"
+        onMouseDown={(e) => e.preventDefault()}
         onClick={() => playSelectedCueSegment()}
         disabled={!selectedCueId}
         title={playSegmentTitle}
         aria-label={playSegmentTitle}
       >
         <IconPlaySegment className="size-4" />
+      </Button>
+
+      <Button
+        type="button"
+        variant={looping ? "default" : "ghost"}
+        size="icon"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={toggleCueLoop}
+        disabled={!selectedCueId}
+        aria-pressed={looping}
+        title={loopTitle}
+        aria-label={loopTitle}
+      >
+        <IconLoopSegment className="size-4" />
       </Button>
 
       {/* 时间显示：当前时间精确到毫秒便于精细对轴，总时长仅秒级 */}

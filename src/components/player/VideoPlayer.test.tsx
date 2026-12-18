@@ -7,7 +7,7 @@ import {
   __resetActiveCueTrackerForTests,
   initActiveCueTracker,
 } from "@/services/activeCueTracker";
-import { playSelectedCueSegment } from "@/services/playbackActions";
+import { playSelectedCueSegment, toggleCueLoop } from "@/services/playbackActions";
 import { getPreviewFonts } from "../../services/previewFontDiscovery";
 import { getVideoInfo } from "../../services/tauri";
 import { useEditorViewStore } from "../../stores/editorViewStore";
@@ -216,6 +216,20 @@ describe("VideoPlayer seek write-back gate", () => {
 });
 
 describe("VideoPlayer segment playback stop point", () => {
+  it("循环到点时连续回绕，timeupdate 与后续帧都不进入停点", async () => {
+    const { media, rafQueue, video } = await setupSegmentPlayer();
+    act(() => toggleCueLoop());
+    for (const source of ["frame", "timeupdate", "frame"]) {
+      media.timeSec = 1.01;
+      act(() => {
+        if (source === "timeupdate") video.dispatchEvent(new Event(source));
+        else for (const cb of rafQueue.splice(0)) cb(0);
+      });
+      expect(media.timeSec).toBe(0);
+      expect(usePlaybackStore.getState()).toMatchObject({ isPlaying: true, segmentStop: null });
+    }
+  });
+
   it("keeps subtitle preview empty while playback crosses a cue gap", async () => {
     const { media, rafQueue, video } = await setupSegmentPlayer();
 
